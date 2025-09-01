@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paciência (Solitaire)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .card {
+            width: 80px;
+            height: 120px;
+            perspective: 1000px;
+            cursor: pointer;
+            transition: transform 0.3s;
+        }
+        
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        
+        .card.flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+        
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+        
+        .card-front {
+            background-color: white;
+            color: black;
+            transform: rotateY(180deg);
+        }
+        
+        .card-back {
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+            color: white;
+        }
+        
+        .heart, .diamond {
+            color: #dc2626;
+        }
+        
+        .club, .spade {
+            color: #1e293b;
+        }
+        
+        .foundation {
+            min-width: 80px;
+            min-height: 120px;
+            border: 2px dashed #94a3b8;
+            border-radius: 8px;
+        }
+        
+        .tableau {
+            min-height: 140px;
+        }
+        
+        .dragging {
+            opacity: 0.8;
+            transform: scale(1.05);
+            z-index: 100;
+        }
+        
+        .drop-target {
+            border: 2px dashed #3b82f6;
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+        
+        @media (max-width: 768px) {
+            .card {
+                width: 60px;
+                height: 90px;
+            }
+            
+            .foundation {
+                min-width: 60px;
+                min-height: 90px;
+            }
+            
+            .card-front, .card-back {
+                font-size: 18px;
+            }
+        }
+    </style>
+</head>
+<body class="bg-green-800 min-h-screen flex flex-col items-center py-8 px-4">
+    <div class="max-w-6xl w-full">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-white mb-2">Paciência</h1>
+            <div class="flex justify-center gap-4">
+                <button id="new-game" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition">
+                    <i class="fas fa-redo mr-2"></i>Novo Jogo
+                </button>
+                <button id="hint" class="bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded-lg transition">
+                    <i class="fas fa-lightbulb mr-2"></i>Dica
+                </button>
+                <div class="bg-white text-gray-800 px-4 py-2 rounded-lg font-bold">
+                    <i class="fas fa-clock mr-2"></i><span id="timer">00:00</span>
+                </div>
+                <div class="bg-white text-gray-800 px-4 py-2 rounded-lg font-bold">
+                    <i class="fas fa-star mr-2"></i><span id="score">0</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="bg-green-700 rounded-xl p-6 shadow-xl">
+            <!-- Stock and Waste -->
+            <div class="flex justify-between mb-8">
+                <div class="flex gap-4">
+                    <div id="stock" class="card relative">
+                        <div class="card-inner">
+                            <div class="card-back flex items-center justify-center">
+                                <i class="fas fa-crown text-2xl"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="waste" class="flex gap-1"></div>
+                </div>
+                
+                <!-- Foundations -->
+                <div class="flex gap-4">
+                    <div id="foundation-heart" class="foundation flex items-center justify-center"></div>
+                    <div id="foundation-diamond" class="foundation flex items-center justify-center"></div>
+                    <div id="foundation-club" class="foundation flex items-center justify-center"></div>
+                    <div id="foundation-spade" class="foundation flex items-center justify-center"></div>
+                </div>
+            </div>
+            
+            <!-- Tableau -->
+            <div id="tableau" class="grid grid-cols-7 gap-4">
+                <div class="tableau" data-pile="0"></div>
+                <div class="tableau" data-pile="1"></div>
+                <div class="tableau" data-pile="2"></div>
+                <div class="tableau" data-pile="3"></div>
+                <div class="tableau" data-pile="4"></div>
+                <div class="tableau" data-pile="5"></div>
+                <div class="tableau" data-pile="6"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Win Modal -->
+    <div id="win-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white rounded-xl p-8 max-w-md w-full text-center">
+            <div class="text-6xl mb-4 text-yellow-500">
+                <i class="fas fa-trophy"></i>
+            </div>
+            <h2 class="text-3xl font-bold mb-2">Parabéns!</h2>
+            <p class="text-lg mb-4">Você venceu o jogo de Paciência!</p>
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <div class="bg-gray-100 p-3 rounded-lg">
+                    <p class="text-sm text-gray-600">Tempo</p>
+                    <p class="font-bold" id="final-time">00:00</p>
+                </div>
+                <div class="bg-gray-100 p-3 rounded-lg">
+                    <p class="text-sm text-gray-600">Pontuação</p>
+                    <p class="font-bold" id="final-score">0</p>
+                </div>
+            </div>
+            <button id="play-again" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg text-lg w-full transition">
+                Jogar Novamente
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Game state
+            const state = {
+                deck: [],
+                stock: [],
+                waste: [],
+                foundations: {
+                    heart: [],
+                    diamond: [],
+                    club: [],
+                    spade: []
+                },
+                tableau: [[], [], [], [], [], [], []],
+                draggedCards: [],
+                dragSource: null,
+                score: 0,
+                time: 0,
+                timerInterval: null,
+                moves: 0,
+                lastMoveTime: 0
+            };
+
+            // DOM elements
+            const elements = {
+                stock: document.getElementById('stock'),
+                waste: document.getElementById('waste'),
+                foundations: {
+                    heart: document.getElementById('foundation-heart'),
+                    diamond: document.getElementById('foundation-diamond'),
+                    club: document.getElementById('foundation-club'),
+                    spade: document.getElementById('foundation-spade')
+                },
+                tableau: document.querySelectorAll('#tableau .tableau'),
+                timer: document.getElementById('timer'),
+                scoreDisplay: document.getElementById('score'),
+                newGameBtn: document.getElementById('new-game'),
+                hintBtn: document.getElementById('hint'),
+                winModal: document.getElementById('win-modal'),
+                finalTime: document.getElementById('final-time'),
+                finalScore: document.getElementById('final-score'),
+                playAgainBtn: document.getElementById('play-again')
+            };
+
+            // Initialize game
+            initGame();
+
+            // Event listeners
+            elements.stock.addEventListener('click', drawFromStock);
+            elements.newGameBtn.addEventListener('click', initGame);
+            elements.hintBtn.addEventListener('click', showHint);
+            elements.playAgainBtn.addEventListener('click', initGame);
+
+            // Initialize game
+            function initGame() {
+                // Reset state
+                state.deck = createDeck();
+                state.stock = shuffleDeck([...state.deck]);
+                state.waste = [];
+                state.foundations = {
+                    heart: [],
+                    diamond: [],
+                    club: [],
+                    spade: []
+                };
+                state.tableau = [[], [], [], [], [], [], []];
+                state.score = 0;
+                state.moves = 0;
+                state.lastMoveTime = 0;
+                
+                // Reset timer
+                clearInterval(state.timerInterval);
+                state.time = 0;
+                updateTimer();
+                state.timerInterval = setInterval(() => {
+                    state.time++;
+                    updateTimer();
+                }, 1000);
+                
+                // Clear UI
+                elements.waste.innerHTML = '';
+                for (const suit in elements.foundations) {
+                    elements.foundations[suit].innerHTML = '';
+                }
+                elements.tableau.forEach(pile => pile.innerHTML = '');
+                
+                // Deal cards to tableau
+                dealCards();
+                
+                // Hide win modal
+                elements.winModal.classList.add('hidden');
+                
+                // Update score display
+                updateScore();
+            }
+
+            // Create a standard deck of 52 cards
+            function createDeck() {
+                const suits = ['heart', 'diamond', 'club', 'spade'];
+                const values = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+                const deck = [];
+                
+                for (const suit of suits) {
+                    for (const value of values) {
+                        deck.push({
+                            suit,
+                            value,
+                            id: `${suit}-${value}`,
+                            rank: values.indexOf(value) + 1,
+                            element: null
+                        });
+                    }
+                }
+                
+                return deck;
+            }
+
+            // Fisher-Yates shuffle algorithm
+            function shuffleDeck(deck) {
+                for (let i = deck.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [deck[i], deck[j]] = [deck[j], deck[i]];
+                }
+                return deck;
+            }
+
+            // Deal cards to tableau piles
+            function dealCards() {
+                for (let i = 0; i < 7; i++) {
+                    for (let j = 0; j <= i; j++) {
+                        const card = state.stock.pop();
+                        if (j === i) {
+                            card.faceUp = true;
+                        } else {
+                            card.faceUp = false;
+                        }
+                        state.tableau[i].push(card);
+                    }
+                    renderTableauPile(i);
+                }
+            }
+
+            // Draw cards from stock to waste
+            function drawFromStock() {
+                if (state.stock.length === 0) {
+                    // If stock is empty, recycle waste back to stock
+                    if (state.waste.length > 0) {
+                        // Penalty for recycling waste
+                        state.score = Math.max(0, state.score - 100);
+                        updateScore();
+                        
+                        state.stock = [...state.waste.reverse()];
+                        state.waste = [];
+                        elements.waste.innerHTML = '';
+                        
+                        // Flip all cards face down
+                        state.stock.forEach(card => {
+                            card.faceUp = false;
+                        });
+                    }
+                    return;
+                }
+                
+                // Draw 1 card (Klondike style)
+                const card = state.stock.pop();
+                card.faceUp = true;
+                state.waste.unshift(card);
+                
+                // Update score
+                state.score += 5;
+                updateScore();
+                
+                renderWaste();
+            }
+
+            // Render waste pile
+            function renderWaste() {
+                elements.waste.innerHTML = '';
+                
+                // Show up to 3 cards in waste (like traditional solitaire)
+                const cardsToShow = state.waste.slice(0, 3);
+                
+                cardsToShow.forEach((card, index) => {
+                    const cardElement = createCardElement(card);
+                    cardElement.style.transform = `translateX(${index * 20}px)`;
+                    cardElement.style.zIndex = index;
+                    elements.waste.appendChild(cardElement);
+                });
+            }
+
+            // Create card DOM element
+            function createCardElement(card) {
+                const cardElement = document.createElement('div');
+                cardElement.className = 'card';
+                cardElement.dataset.id = card.id;
+                cardElement.dataset.suit = card.suit;
+                cardElement.dataset.value = card.value;
+                cardElement.dataset.rank = card.rank;
+                
+                if (card.faceUp) {
+                    cardElement.classList.add('flipped');
+                }
+                
+                cardElement.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-front ${card.suit}">
+                            <div class="flex flex-col items-center justify-between h-full p-2">
+                                <div class="self-start text-lg">${card.value}</div>
+                                <div class="text-3xl">
+                                    ${getSuitSymbol(card.suit)}
+                                </div>
+                                <div class="self-end text-lg rotate-180">${card.value}</div>
+                            </div>
+                        </div>
+                        <div class="card-back"></div>
+                    </div>
+                `;
+                
+                // Add drag and drop events
+                if (card.faceUp) {
+                    cardElement.draggable = true;
+                    cardElement.addEventListener('dragstart', handleDragStart);
+                    cardElement.addEventListener('dragend', handleDragEnd);
+                }
+                
+                // Add click event for moving to foundation
+                cardElement.addEventListener('dblclick', () => tryMoveToFoundation(cardElement));
+                
+                card.element = cardElement;
+                return cardElement;
+            }
+
+            // Get suit symbol
+            function getSuitSymbol(suit) {
+                switch (suit) {
+                    case 'heart': return '♥';
+                    case 'diamond': return '♦';
+                    case 'club': return '♣';
+                    case 'spade': return '♠';
+                    default: return '';
+                }
+            }
+
+            // Render tableau pile
+            function renderTableauPile(pileIndex) {
+                const pileElement = elements.tableau[pileIndex];
+                pileElement.innerHTML = '';
+                
+                state.tableau[pileIndex].forEach((card, index) => {
+                    const cardElement = card.element || createCardElement(card);
+                    
+                    // Only the top card should be draggable
+                    if (index === state.tableau[pileIndex].length - 1) {
+                        cardElement.draggable = card.faceUp;
+                    } else {
+                        cardElement.draggable = false;
+                    }
+                    
+                    // Position cards in a cascading fashion
+                    cardElement.style.position = 'absolute';
+                    cardElement.style.top = `${index * 20}px`;
+                    
+                    pileElement.appendChild(cardElement);
+                });
+                
+                // Make pile a drop target
+                pileElement.addEventListener('dragover', handleDragOver);
+                pileElement.addEventListener('dragenter', handleDragEnter);
+                pileElement.addEventListener('dragleave', handleDragLeave);
+                pileElement.addEventListener('drop', handleDrop);
+            }
+
+            // Render foundation pile
+            function renderFoundationPile(suit) {
+                const pileElement = elements.foundations[suit];
+                pileElement.innerHTML = '';
+                
+                if (state.foundations[suit].length > 0) {
+                    const card = state.foundations[suit][state.foundations[suit].length - 1];
+                    const cardElement = card.element || createCardElement(card);
+                    pileElement.appendChild(cardElement);
+                }
+                
+                // Make foundation a drop target
+                pileElement.addEventListener('dragover', handleDragOver);
+                pileElement.addEventListener('dragenter', handleDragEnter);
+                pileElement.addEventListener('dragleave', handleDragLeave);
+                pileElement.addEventListener('drop', handleDrop);
+            }
+
+            // Drag and drop handlers
+            function handleDragStart(e) {
+                const cardId = e.target.dataset.id;
+                const card = findCard(cardId);
+                
+                // Determine which cards are being dragged
+                if (isInWaste(card)) {
+                    // Only drag the top waste card
+                    state.draggedCards = [card];
+                    state.dragSource = { type: 'waste', index: state.waste.indexOf(card) };
+                } else if (isInTableau(card)) {
+                    // Find the pile and index of the card
+                    const { pileIndex, cardIndex } = findCardInTableau(card);
+                    
+                    // Drag this card and all face-up cards below it in the pile
+                    state.draggedCards = state.tableau[pileIndex].slice(cardIndex);
+                    state.dragSource = { type: 'tableau', pileIndex, cardIndex };
+                }
+                
+                // Add visual feedback
+                e.target.classList.add('dragging');
+                
+                // Set drag image (optional)
+                e.dataTransfer.setData('text/plain', cardId);
+                e.dataTransfer.effectAllowed = 'move';
+            }
+
+            function handleDragEnd(e) {
+                e.target.classList.remove('dragging');
+                document.querySelectorAll('.drop-target').forEach(el => {
+                    el.classList.remove('drop-target');
+                });
+            }
+
+            function handleDragOver(e) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+            }
+
+            function handleDragEnter(e) {
+                e.preventDefault();
+                if (e.target.classList.contains('tableau') || e.target.classList.contains('foundation')) {
+                    e.target.classList.add('drop-target');
+                }
+            }
+
+            function handleDragLeave(e) {
+                if (e.target.classList.contains('tableau') || e.target.classList.contains('foundation')) {
+                    e.target.classList.remove('drop-target');
+                }
+            }
+
+            function handleDrop(e) {
+                e.preventDefault();
+                e.target.classList.remove('drop-target');
+                
+                if (state.draggedCards.length === 0) return;
+                
+                const draggedCard = state.draggedCards[0];
+                let isValidMove = false;
+                
+                // Determine drop target
+                if (e.target.classList.contains('foundation')) {
+                    // Dropping on foundation
+                    const suit = e.target.id.replace('foundation-', '');
+                    isValidMove = isValidFoundationMove(draggedCard, suit);
+                    
+                    if (isValidMove) {
+                        moveToFoundation(suit);
+                    }
+                } else if (e.target.classList.contains('tableau')) {
+                    // Dropping on tableau
+                    const pileIndex = parseInt(e.target.dataset.pile);
+                    isValidMove = isValidTableauMove(draggedCard, pileIndex);
+                    
+                    if (isValidMove) {
+                        moveToTableau(pileIndex);
+                    }
+                }
+                
+                if (isValidMove) {
+                    // Update move count and time
+                    state.moves++;
+                    state.lastMoveTime = state.time;
+                    
+                    // Check for win condition
+                    checkWinCondition();
+                }
+            }
+
+            // Check if move to foundation is valid
+            function isValidFoundationMove(card, suit) {
+                // Card must match foundation suit
+                if (card.suit !== suit) return false;
+                
+                const foundation = state.foundations[suit];
+                
+                if (foundation.length === 0) {
+                    // Foundation empty, only ace can be placed
+                    return card.value === 'A';
+                } else {
+                    // Next card must be one rank higher than current top foundation card
+                    const topCard = foundation[foundation.length - 1];
+                    return card.rank === topCard.rank + 1;
+                }
+            }
+
+            // Check if move to tableau is valid
+            function isValidTableauMove(card, pileIndex) {
+                const pile = state.tableau[pileIndex];
+                
+                if (pile.length === 0) {
+                    // Empty pile, only king can be placed
+                    return card.value === 'K';
+                } else {
+                    // Card must be opposite color and one rank lower than the bottom card of the pile
+                    const bottomCard = pile[pile.length - 1];
+                    const oppositeColor = 
+                        (card.suit === 'heart' || card.suit === 'diamond') ? 
+                        (bottomCard.suit === 'club' || bottomCard.suit === 'spade') :
+                        (bottomCard.suit === 'heart' || bottomCard.suit === 'diamond');
+                    
+                    return oppositeColor && card.rank === bottomCard.rank - 1;
+                }
+            }
+
+            // Move cards to foundation
+            function moveToFoundation(suit) {
+                const cards = state.draggedCards;
+                if (cards.length !== 1) return; // Can only move one card to foundation
+                
+                const card = cards[0];
+                
+                // Remove from source
+                if (state.dragSource.type === 'waste') {
+                    state.waste.splice(state.dragSource.index, 1);
+                    renderWaste();
+                } else if (state.dragSource.type === 'tableau') {
+                    state.tableau[state.dragSource.pileIndex].splice(state.dragSource.cardIndex, 1);
+                    renderTableauPile(state.dragSource.pileIndex);
+                    
+                    // Flip next card if it exists and is face down
+                    const pile = state.tableau[state.dragSource.pileIndex];
+                    if (pile.length > 0 && !pile[pile.length - 1].faceUp) {
+                        pile[pile.length - 1].faceUp = true;
+                        renderTableauPile(state.dragSource.pileIndex);
+                        
+                        // Award points for revealing a card
+                        state.score += 5;
+                        updateScore();
+                    }
+                }
+                
+                // Add to foundation
+                state.foundations[suit].push(card);
+                renderFoundationPile(suit);
+                
+                // Award points for moving to foundation
+                state.score += 10;
+                updateScore();
+                
+                // Clear dragged cards
+                state.draggedCards = [];
+            }
+
+            // Move cards to tableau
+            function moveToTableau(pileIndex) {
+                const cards = state.draggedCards;
+                if (cards.length === 0) return;
+                
+                // Remove from source
+                if (state.dragSource.type === 'waste') {
+                    state.waste.splice(state.dragSource.index, 1);
+                    renderWaste();
+                } else if (state.dragSource.type === 'tableau') {
+                    state.tableau[state.dragSource.pileIndex].splice(state.dragSource.cardIndex, cards.length);
+                    renderTableauPile(state.dragSource.pileIndex);
+                    
+                    // Flip next card if it exists and is face down
+                    const pile = state.tableau[state.dragSource.pileIndex];
+                    if (pile.length > 0 && !pile[pile.length - 1].faceUp) {
+                        pile[pile.length - 1].faceUp = true;
+                        renderTableauPile(state.dragSource.pileIndex);
+                        
+                        // Award points for revealing a card
+                        state.score += 5;
+                        updateScore();
+                    }
+                }
+                
+                // Add to destination tableau
+                state.tableau[pileIndex].push(...cards);
+                renderTableauPile(pileIndex);
+                
+                // Award points for moving to tableau
+                state.score += 5;
+                updateScore();
+                
+                // Clear dragged cards
+                state.draggedCards = [];
+            }
+
+            // Try to move card to foundation on double click
+            function tryMoveToFoundation(cardElement) {
+                const cardId = cardElement.dataset.id;
+                const card = findCard(cardId);
+                
+                // Check if card is in waste or tableau (top card only)
+                let isTopCard = false;
+                
+                if (isInWaste(card)) {
+                    isTopCard = state.waste[0] === card;
+                } else if (isInTableau(card)) {
+                    const { pileIndex, cardIndex } = findCardInTableau(card);
+                    isTopCard = cardIndex === state.tableau[pileIndex].length - 1;
+                }
+                
+                if (!isTopCard) return;
+                
+                // Try each foundation
+                const suits = ['heart', 'diamond', 'club', 'spade'];
+                for (const suit of suits) {
+                    if (isValidFoundationMove(card, suit)) {
+                        state.draggedCards = [card];
+                        state.dragSource = isInWaste(card) ? 
+                            { type: 'waste', index: state.waste.indexOf(card) } :
+                            { type: 'tableau', pileIndex: findCardInTableau(card).pileIndex, cardIndex: findCardInTableau(card).cardIndex };
+                        
+                        moveToFoundation(suit);
+                        break;
+                    }
+                }
+            }
+
+            // Helper functions
+            function findCard(cardId) {
+                // Search all possible locations
+                for (const card of state.stock) {
+                    if (card.id === cardId) return card;
+                }
+                
+                for (const card of state.waste) {
+                    if (card.id === cardId) return card;
+                }
+                
+                for (const suit in state.foundations) {
+                    for (const card of state.foundations[suit]) {
+                        if (card.id === cardId) return card;
+                    }
+                }
+                
+                for (const pile of state.tableau) {
+                    for (const card of pile) {
+                        if (card.id === cardId) return card;
+                    }
+                }
+                
+                return null;
+            }
+
+            function isInWaste(card) {
+                return state.waste.some(c => c.id === card.id);
+            }
+
+            function isInTableau(card) {
+                return state.tableau.some(pile => pile.some(c => c.id === card.id));
+            }
+
+            function findCardInTableau(card) {
+                for (let pileIndex = 0; pileIndex < state.tableau.length; pileIndex++) {
+                    const cardIndex = state.tableau[pileIndex].findIndex(c => c.id === card.id);
+                    if (cardIndex !== -1) {
+                        return { pileIndex, cardIndex };
+                    }
+                }
+                return null;
+            }
+
+            // Update timer display
+            function updateTimer() {
+                const minutes = Math.floor(state.time / 60).toString().padStart(2, '0');
+                const seconds = (state.time % 60).toString().padStart(2, '0');
+                elements.timer.textContent = `${minutes}:${seconds}`;
+            }
+
+            // Update score display
+            function updateScore() {
+                elements.scoreDisplay.textContent = state.score;
+            }
+
+            // Check if player has won
+            function checkWinCondition() {
+                const suits = ['heart', 'diamond', 'club', 'spade'];
+                const allComplete = suits.every(suit => 
+                    state.foundations[suit].length === 13
+                );
+                
+                if (allComplete) {
+                    // Player won!
+                    clearInterval(state.timerInterval);
+                    
+                    // Calculate final score (bonus for time)
+                    const timeBonus = Math.max(0, 7000 - (state.time * 10));
+                    state.score += timeBonus;
+                    updateScore();
+                    
+                    // Show win modal
+                    elements.finalTime.textContent = elements.timer.textContent;
+                    elements.finalScore.textContent = state.score;
+                    elements.winModal.classList.remove('hidden');
+                }
+            }
+
+            // Show hint
+            function showHint() {
+                // Penalty for using hint
+                state.score = Math.max(0, state.score - 20);
+                updateScore();
+                
+                // Check for possible moves to foundation
+                const suits = ['heart', 'diamond', 'club', 'spade'];
+                
+                // Check top waste card
+                if (state.waste.length > 0) {
+                    const card = state.waste[0];
+                    for (const suit of suits) {
+                        if (isValidFoundationMove(card, suit)) {
+                            highlightCard(card.element, 'Pode mover para fundação!');
+                            return;
+                        }
+                    }
+                }
+                
+                // Check tableau top cards
+                for (let i = 0; i < state.tableau.length; i++) {
+                    const pile = state.tableau[i];
+                    if (pile.length > 0) {
+                        const card = pile[pile.length - 1];
+                        
+                        // Check foundation moves
+                        for (const suit of suits) {
+                            if (isValidFoundationMove(card, suit)) {
+                                highlightCard(card.element, 'Pode mover para fundação!');
+                                return;
+                            }
+                        }
+                        
+                        // Check tableau moves
+                        for (let j = 0; j < state.tableau.length; j++) {
+                            if (i !== j && isValid
+</body>
+</html>
